@@ -10,8 +10,9 @@ data class PitchEstimate(
 )
 
 /**
- * YIN fundamental-frequency detector.
- * Works on mono floating-point PCM samples in the range [-1, 1].
+ * YIN fundamental-frequency detector for mono PCM samples in [-1, 1].
+ * The analysis copy is decimated 2:1, keeping the useful guitar range while
+ * reducing the amount of work on the real-time audio thread.
  */
 class YinPitchDetector(
     private val sampleRate: Int = 44_100,
@@ -19,33 +20,42 @@ class YinPitchDetector(
     private val maxFrequency: Double = 1_200.0,
     private val threshold: Double = 0.14
 ) {
+    private val analysisRate = sampleRate / 2
+    private val analysis = FloatArray(2_048)
+    private val difference = DoubleArray(analysis.size / 2 + 1)
+    private val normalized = DoubleArray(analysis.size / 2 + 1)
+
     fun detect(samples: FloatArray): PitchEstimate? {
-        if (samples.size < 2_048) return null
+        if (samples.size < analysis.size * 2) return null
 
         var energy = 0.0
         for (sample in samples) energy += sample * sample
         val rms = sqrt(energy / samples.size)
         if (rms < 0.0025) return null
 
-        val minTau = (sampleRate / maxFrequency).toInt().coerceAtLeast(2)
-        val maxTau = (sampleRate / minFrequency).toInt()
-            .coerceAtMost(samples.size / 2)
+        // Pair averaging is a simple anti-alias low-pass before 2:1 decimation.
+        for (i in analysis.indices) {
+            analysis[i] = (samples[i * 2] + samples[i * 2 + 1]) * 0.5f
+        }
+
+        val minTau = (analysisRate / maxFrequency).toInt().coerceAtLeast(2)
+        val maxTau = (analysisRate / minFrequency).toInt()
+            .coerceAtMost(analysis.size / 2)
         if (maxTau <= minTau) return null
 
-        val difference = DoubleArray(maxTau + 1)
-        val compareLength = samples.size - maxTau
+        val compareLength = analysis.size - maxTau
+        difference[0] = 0.0
         for (tau in minTau..maxTau) {
             var sum = 0.0
             var i = 0
             while (i < compareLength) {
-                val delta = samples[i].toDouble() - samples[i + tau].toDouble()
+                val delta = analysis[i].toDouble() - analysis[i + tau].toDouble()
                 sum += delta * delta
                 i++
             }
             difference[tau] = sum
         }
 
-        val normalized = DoubleArray(maxTau + 1)
         normalized[0] = 1.0
         var runningSum = 0.0
         for (tau in 1..maxTau) {
@@ -59,9 +69,7 @@ class YinPitchDetector(
         var tau = minTau
         while (tau <= maxTau) {
             if (normalized[tau] < threshold) {
-                while (tau + 1 <= maxTau && normalized[tau + 1] < normalized[tau]) {
-                    tau++
-                }
+                while (tau + 1 <= maxTau && normalized[tau + 1] < normalized[tau]) tau++
                 candidate = tau
                 break
             }
@@ -87,7 +95,7 @@ class YinPitchDetector(
             (right - left) / denominator
         } else 0.0
         val refinedTau = candidate + correction.coerceIn(-0.5, 0.5)
-        val frequency = sampleRate / refinedTau
+        val frequency = analysisRate / refinedTau
         if (!frequency.isFinite() || frequency !in minFrequency..maxFrequency) return null
 
         return PitchEstimate(
