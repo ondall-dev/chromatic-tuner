@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tuner_background">#101114</color>
+    <color name="tuner_surface">#191B20</color>
+    <color name="tuner_accent">#A5F36B</color>
+    <color name="tuner_white">#F5F5F5</color>
+</resources>
