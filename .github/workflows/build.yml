@@ -27,9 +27,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      # GitHub-hosted Ubuntu runners already include the Android SDK.
-      # Do not use setup-android here: it tries to install the removed
-      # legacy SDK package "tools".
       - name: Configure Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -50,19 +47,9 @@ jobs:
             --output "$RUNNER_TEMP/gradle-8.13-bin.zip"
           unzip -q "$RUNNER_TEMP/gradle-8.13-bin.zip" -d "$RUNNER_TEMP"
 
-      - name: Generate Gradle Wrapper
-        run: |
-          "$RUNNER_TEMP/gradle-8.13/bin/gradle" wrapper \
-            --gradle-version 8.13 \
-            --distribution-type bin
-          chmod +x gradlew
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
       - name: Build Debug APK
         run: |
-          ./gradlew --no-daemon --stacktrace clean assembleDebug
+          "$RUNNER_TEMP/gradle-8.13/bin/gradle" --no-daemon --stacktrace clean assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
