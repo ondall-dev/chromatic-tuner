@@ -43,7 +43,6 @@ class MicrophonePitchEngine(
 
         return try {
             worker = Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 captureLoop()
             }, "ChromaticAudio").apply {
                 start()
@@ -60,6 +59,7 @@ class MicrophonePitchEngine(
     private fun captureLoop() {
         var localRecorder: AudioRecord? = null
         try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val minBuffer = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
