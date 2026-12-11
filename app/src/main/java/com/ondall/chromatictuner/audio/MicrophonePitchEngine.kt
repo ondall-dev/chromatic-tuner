@@ -8,8 +8,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Owns the microphone capture thread. Call start only after RECORD_AUDIO is granted.
- * The callback is invoked from the capture thread and must not touch Android UI directly.
+ * Owns microphone capture on a dedicated audio-priority thread.
+ * All callbacks are delivered from that worker thread.
  */
 class MicrophonePitchEngine(
     private val onPitch: (PitchEstimate?) -> Unit,
@@ -23,16 +23,37 @@ class MicrophonePitchEngine(
 
     private val running = AtomicBoolean(false)
     private val detector = YinPitchDetector(SAMPLE_RATE)
-    @Volatile var noiseGate: Float = 0.006f
 
+    @Volatile
+    var noiseGate: Float = 0.006f
+
+    @Volatile
     private var recorder: AudioRecord? = null
+
+    @Volatile
     private var worker: Thread? = null
 
-    fun start() {
-        if (!running.compareAndSet(false, true)) return
-        worker = Thread({ captureLoop() }, "ChromaticAudio").apply {
-            priority = Process.THREAD_PRIORITY_AUDIO
-            start()
+    /**
+     * Returns false if a previous capture thread is still shutting down.
+     */
+    @Synchronized
+    fun start(): Boolean {
+        if (running.get() || worker?.isAlive == true) return false
+        running.set(true)
+
+        return try {
+            worker = Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                captureLoop()
+            }, "ChromaticAudio").apply {
+                start()
+            }
+            true
+        } catch (error: Exception) {
+            running.set(false)
+            worker = null
+            onError(error.message ?: "Не удалось запустить аудиопоток")
+            false
         }
     }
 
@@ -45,9 +66,7 @@ class MicrophonePitchEngine(
                 AudioFormat.ENCODING_PCM_16BIT
             )
             if (minBuffer <= 0) {
-                onError("Микрофон недоступен на этом устройстве")
-                running.set(false)
-                return
+                throw IllegalStateException("Микрофон не поддерживает нужный формат аудио")
             }
 
             localRecorder = AudioRecord(
@@ -57,44 +76,46 @@ class MicrophonePitchEngine(
                 AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuffer * 2, WINDOW_SIZE * 4)
             )
+
             if (localRecorder.state != AudioRecord.STATE_INITIALIZED) {
-                onError("Не удалось запустить аудиовход")
-                running.set(false)
-                return
+                throw IllegalStateException("Не удалось инициализировать микрофон")
             }
 
             recorder = localRecorder
             val input = ShortArray(HOP_SIZE)
             val window = FloatArray(WINDOW_SIZE)
             var filled = 0
+
             localRecorder.startRecording()
+            if (localRecorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("Аудиовход не перешёл в режим записи")
+            }
 
             while (running.get()) {
                 val count = localRecorder.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
-                    onError("Ошибка чтения аудиосигнала ($count)")
+                    if (running.get()) {
+                        onError("Ошибка чтения аудиосигнала ($count)")
+                    }
                     break
                 }
                 if (count == 0) continue
 
-                val converted = FloatArray(count)
                 var energy = 0.0
                 for (i in 0 until count) {
-                    val value = input[i] / 32768f
-                    converted[i] = value
-                    energy += value * value
+                    val sample = input[i] / 32768f
+                    energy += sample * sample
                 }
                 val blockRms = sqrt(energy / count).toFloat()
 
-                if (count >= WINDOW_SIZE) {
-                    converted.copyInto(window, 0, count - WINDOW_SIZE, count)
-                    filled = WINDOW_SIZE
-                } else {
-                    val shift = minOf(count, WINDOW_SIZE)
-                    System.arraycopy(window, shift, window, 0, WINDOW_SIZE - shift)
-                    converted.copyInto(window, WINDOW_SIZE - shift, 0, shift)
-                    filled = (filled + shift).coerceAtMost(WINDOW_SIZE)
+                val shift = minOf(count, WINDOW_SIZE)
+                System.arraycopy(window, shift, window, 0, WINDOW_SIZE - shift)
+                val sourceStart = (count - shift).coerceAtLeast(0)
+                val destinationStart = WINDOW_SIZE - shift
+                for (i in 0 until shift) {
+                    window[destinationStart + i] = input[sourceStart + i] / 32768f
                 }
+                filled = (filled + shift).coerceAtMost(WINDOW_SIZE)
 
                 if (filled == WINDOW_SIZE) {
                     if (blockRms < noiseGate) {
@@ -107,29 +128,44 @@ class MicrophonePitchEngine(
         } catch (_: SecurityException) {
             onError("Нет разрешения на использование микрофона")
         } catch (error: Exception) {
-            onError(error.message ?: "Неизвестная ошибка аудиовхода")
+            if (running.get()) {
+                onError(error.message ?: "Неизвестная ошибка аудиовхода")
+            }
         } finally {
+            running.set(false)
             try {
                 if (localRecorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                     localRecorder.stop()
                 }
             } catch (_: Exception) {
             }
-            localRecorder?.release()
+            try {
+                localRecorder?.release()
+            } catch (_: Exception) {
+            }
             if (recorder === localRecorder) recorder = null
-            running.set(false)
+            if (worker === Thread.currentThread()) worker = null
         }
     }
 
+    @Synchronized
     fun stop() {
         running.set(false)
+        val activeRecorder = recorder
         try {
-            recorder?.let {
-                if (it.recordingState == AudioRecord.RECORDSTATE_RECORDING) it.stop()
+            if (activeRecorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                activeRecorder.stop()
             }
         } catch (_: Exception) {
         }
-        worker?.join(350)
-        worker = null
+
+        val activeWorker = worker
+        if (activeWorker != null && activeWorker !== Thread.currentThread()) {
+            try {
+                activeWorker.join(350)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 }
