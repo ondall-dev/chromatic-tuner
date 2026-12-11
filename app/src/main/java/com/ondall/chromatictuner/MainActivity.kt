@@ -32,14 +32,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 
-private val Ink = Color(0xFF0B1010)
-private val Panel = Color(0xC91D2826)
-private val Raised = Color(0xD92A3935)
-private val Paper = Color(0xFFE9EBDD)
-private val Muted = Color(0xFF89948B)
-private val Acid = Color(0xFFC7F36B)
-private val Warm = Color(0xFFE0B77A)
-private val Tick = Color(0xFF303A33)
+private val Ink = Color(0xFF738488)
+private val Panel = Color(0xFFE1DDD7)
+private val Raised = Color(0xFFD0D8DA)
+private val Paper = Color(0xFF738488)
+private val Muted = Color(0xFF738488).copy(alpha = 0.78f)
+private val Acid = Color(0xFF738488)
+private val Warm = Color(0xFFA6B6BA)
+private val Tick = Color(0xFFA6B6BA)
+private val CanvasTone = Color(0xFFEFECE7)
 
 class MainActivity : ComponentActivity() {
     private val tuner: TunerViewModel by viewModels()
@@ -83,7 +84,7 @@ private fun TunerScreen(
     var gate by remember { mutableFloatStateOf(0.006f) }
     val inTune = state.frequencyHz != null && abs(state.cents) <= 5.0
     MaterialTheme(colorScheme = darkColorScheme(primary = Acid, onPrimary = Ink, background = Ink, surface = Panel, onSurface = Paper)) {
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF10191A), Ink, Color(0xFF151B22))))) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(CanvasTone, Color(0xFFE1DDD7), Color(0xFFD0D8DA))))) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.Start
@@ -93,7 +94,7 @@ private fun TunerScreen(
                         Text("CHROMATIC", color = Paper, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.2.sp)
                         Text("TUNER / FIELD INSTRUMENT", color = Muted, fontSize = 9.sp, letterSpacing = 2.1.sp)
                     }
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF40564C), Color(0xFF182521)))).border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFFA6B6BA), Color(0xFF738488)))).border(1.dp, Color(0xFFEFECE7).copy(alpha = 0.75f), CircleShape), contentAlignment = Alignment.Center) {
                         Text("C.", color = Acid, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -103,7 +104,7 @@ private fun TunerScreen(
                     Text(if (state.isListening) "● LIVE" else "○ STANDBY", color = if (state.isListening) Acid else Muted, fontSize = 10.sp, letterSpacing = 1.8.sp)
                 }
                 Spacer(Modifier.height(14.dp))
-                Card(Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.035f), Color(0xFFB7D6D0).copy(alpha = 0.16f))), RoundedCornerShape(26.dp)), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Color(0xFFEFECE7), Color(0xFFA6B6BA).copy(alpha = 0.55f), Color(0xFF738488).copy(alpha = 0.18f))), RoundedCornerShape(26.dp)), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(state.message.uppercase(), color = if (inTune) Acid else Muted, fontSize = 10.sp, letterSpacing = 1.7.sp, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(8.dp))
@@ -131,7 +132,7 @@ private fun TunerScreen(
                     onClick = onListen,
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(22.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = if (state.isListening) Raised else Acid, contentColor = if (state.isListening) Paper else Ink)
+                    colors = ButtonDefaults.buttonColors(containerColor = if (state.isListening) Raised else Acid, contentColor = Color(0xFFEFECE7))
                 ) {
                     Text(if (state.isListening) "STOP LISTENING" else "START TUNING", fontSize = 12.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                 }
@@ -139,14 +140,23 @@ private fun TunerScreen(
                 Spacer(Modifier.height(28.dp))
                 SectionTitle("REFERENCE", "01 / CALIBRATION")
                 Spacer(Modifier.height(12.dp))
-                Card(Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.035f))), RoundedCornerShape(22.dp)), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Card(Modifier.fillMaxWidth().border(1.dp, Brush.linearGradient(listOf(Color(0xFFEFECE7), Color(0xFFA6B6BA).copy(alpha = 0.55f))), RoundedCornerShape(22.dp)), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(18.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column {
                                 Eyebrow("CONCERT PITCH")
                                 Text("A4 reference", color = Paper, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                             }
-                            Text("%.1f Hz".format(state.a4Reference), color = Acid, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("%.1f Hz".format(state.a4Reference), color = Acid, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                                TextButton(
+                                    onClick = { onA4(440f) },
+                                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("↺ 440", color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                         Slider(value = state.a4Reference, onValueChange = onA4, valueRange = 430f..450f, steps = 199)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -218,7 +228,7 @@ private fun CentsMeter(cents: Double, active: Boolean) {
 
 @Composable
 private fun Metric(modifier: Modifier, label: String, value: String) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xCC31433C), Color(0xAA202B29)))).border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp)).padding(horizontal = 13.dp, vertical = 12.dp)) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(Color(0xFFEFECE7), Color(0xFFD0D8DA)))).border(1.dp, Color(0xFF738488).copy(alpha = 0.18f), RoundedCornerShape(18.dp)).padding(horizontal = 13.dp, vertical = 12.dp)) {
         Eyebrow(label)
         Spacer(Modifier.height(5.dp))
         Text(value, color = Paper, fontSize = 16.sp, fontWeight = FontWeight.Medium)
