@@ -51,12 +51,12 @@ class TunerViewModel : ViewModel() {
         if (mutableState.value.isListening) return
         smoothedFrequency = null
         recentCents.clear()
+        val started = engine.start()
         mutableState.value = mutableState.value.copy(
-            isListening = true,
-            error = null,
-            message = "Слушаю входящий сигнал"
+            isListening = started,
+            error = if (started) null else "Аудиовход ещё завершает предыдущий запуск",
+            message = if (started) "Слушаю входящий сигнал" else "Подождите завершения аудиовхода"
         )
-        engine.start()
     }
 
     fun stop() {
