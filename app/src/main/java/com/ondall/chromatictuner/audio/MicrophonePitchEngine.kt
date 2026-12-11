@@ -8,8 +8,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 /**
- * Owns microphone capture on a dedicated audio-priority thread.
- * All callbacks are delivered from that worker thread.
+ * Captures mono PCM from AudioRecord and feeds a 4096-sample Double window
+ * to the YIN detector. Capture and analysis run on a dedicated audio thread.
  */
 class MicrophonePitchEngine(
     private val onPitch: (PitchEstimate?) -> Unit,
@@ -22,7 +22,6 @@ class MicrophonePitchEngine(
     }
 
     private val running = AtomicBoolean(false)
-    private val detector = YinPitchDetector(SAMPLE_RATE)
 
     @Volatile
     var noiseGate: Float = 0.006f
@@ -33,20 +32,12 @@ class MicrophonePitchEngine(
     @Volatile
     private var worker: Thread? = null
 
-    /**
-     * Returns false if a previous capture thread is still shutting down.
-     */
     @Synchronized
     fun start(): Boolean {
         if (running.get() || worker?.isAlive == true) return false
         running.set(true)
-
         return try {
-            worker = Thread({
-                captureLoop()
-            }, "ChromaticAudio").apply {
-                start()
-            }
+            worker = Thread({ captureLoop() }, "ChromaticAudio").apply { start() }
             true
         } catch (error: Exception) {
             running.set(false)
@@ -76,14 +67,23 @@ class MicrophonePitchEngine(
                 AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuffer * 2, WINDOW_SIZE * 4)
             )
-
             if (localRecorder.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException("Не удалось инициализировать микрофон")
             }
 
+            // Read back the configured rate from the actual AudioRecord object.
+            val actualSampleRate = localRecorder.sampleRate
+            if (actualSampleRate <= 0) {
+                throw IllegalStateException("Не удалось определить частоту дискретизации микрофона")
+            }
+            val detector = YinPitchDetector(
+                sampleRate = actualSampleRate,
+                windowSize = WINDOW_SIZE
+            )
+
             recorder = localRecorder
             val input = ShortArray(HOP_SIZE)
-            val window = FloatArray(WINDOW_SIZE)
+            val window = DoubleArray(WINDOW_SIZE)
             var filled = 0
 
             localRecorder.startRecording()
@@ -94,31 +94,29 @@ class MicrophonePitchEngine(
             while (running.get()) {
                 val count = localRecorder.read(input, 0, input.size, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
-                    if (running.get()) {
-                        onError("Ошибка чтения аудиосигнала ($count)")
-                    }
+                    if (running.get()) onError("Ошибка чтения аудиосигнала ($count)")
                     break
                 }
                 if (count == 0) continue
 
                 var energy = 0.0
                 for (i in 0 until count) {
-                    val sample = input[i] / 32768f
+                    val sample = input[i].toDouble() / 32768.0
                     energy += sample * sample
                 }
-                val blockRms = sqrt(energy / count).toFloat()
+                val blockRms = sqrt(energy / count)
 
                 val shift = minOf(count, WINDOW_SIZE)
                 System.arraycopy(window, shift, window, 0, WINDOW_SIZE - shift)
-                val sourceStart = (count - shift).coerceAtLeast(0)
+                val sourceStart = count - shift
                 val destinationStart = WINDOW_SIZE - shift
                 for (i in 0 until shift) {
-                    window[destinationStart + i] = input[sourceStart + i] / 32768f
+                    window[destinationStart + i] = input[sourceStart + i].toDouble() / 32768.0
                 }
                 filled = (filled + shift).coerceAtMost(WINDOW_SIZE)
 
                 if (filled == WINDOW_SIZE) {
-                    if (blockRms < noiseGate) {
+                    if (blockRms < noiseGate.toDouble()) {
                         onPitch(null)
                     } else {
                         onPitch(detector.detect(window))
@@ -128,9 +126,7 @@ class MicrophonePitchEngine(
         } catch (_: SecurityException) {
             onError("Нет разрешения на использование микрофона")
         } catch (error: Exception) {
-            if (running.get()) {
-                onError(error.message ?: "Неизвестная ошибка аудиовхода")
-            }
+            if (running.get()) onError(error.message ?: "Неизвестная ошибка аудиовхода")
         } finally {
             running.set(false)
             try {
